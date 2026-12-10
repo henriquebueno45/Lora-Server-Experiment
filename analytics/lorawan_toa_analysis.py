@@ -1,7 +1,7 @@
-"""Análise de Time on Air (ToA), Latência Classe A e Autonomia de Bateria em LoRaWAN.
+"""LoRaWAN Time on Air (ToA), Class A Latency, and Battery Life Analysis.
 
-Implementa as equações da nota técnica Semtech AN1200.22 (LoRa Modulation Basics)
-considerando cabeçalho MAC LoRaWAN de 13 bytes, BW = 125 kHz e CR = 4/5.
+Implements the equations from Semtech Application Note AN1200.22 (LoRa Modulation Basics),
+assuming a 13-byte LoRaWAN MAC overhead, BW = 125 kHz, and CR = 4/5.
 """
 
 from __future__ import annotations
@@ -9,28 +9,28 @@ from __future__ import annotations
 import csv
 import math
 from pathlib import Path
-from typing import Dict, Tuple
+from typing import Dict
 
 import matplotlib.pyplot as plt
 import numpy as np
 
-# Parâmetros físicos padrão (Semtech AN1200.22 + LoRaWAN 1.0.4)
-BW_HZ = 125_000          # Largura de banda (Hz)
-CR = 1                   # Coding Rate 4/(4 + CR) -> 1 corresponde a 4/5
-N_PREAMBLE = 8           # Símbolos de preâmbulo padrão LoRaWAN
-CRC_ENABLED = 1          # CRC habilitado no uplink
-IMPLICIT_HEADER = 0      # Header explícito (IH = 0)
-MAC_HEADER_BYTES = 13    # Cabeçalho MAC LoRaWAN mínimo (MHDR+FHDR+FPort+MIC)
-RX1_DELAY_S = 1.0        # Atraso padrão da janela RX1 na Classe A (segundos)
+# Standard PHY/MAC parameters (Semtech AN1200.22 + LoRaWAN 1.0.4)
+BW_HZ = 125_000            # Bandwidth (Hz)
+CR = 1                     # Coding Rate 4/(4 + CR) -> 1 corresponds to 4/5
+N_PREAMBLE = 8             # Standard LoRaWAN preamble symbols
+CRC_ENABLED = 1            # Uplink payload CRC enabled
+IMPLICIT_HEADER = 0        # Explicit header mode (IH = 0)
+MAC_HEADER_BYTES = 13      # Minimum LoRaWAN MAC overhead (MHDR + FHDR + FPort + MIC)
+RX1_DELAY_S = 1.0          # Default Class A RX1 window delay (seconds)
 
-# Parâmetros para estimativa energética (bateria LiSOCl2 típica 2400 mAh)
+# Battery lifetime estimation parameters (typical 2400 mAh LiSOCl2 cell)
 BATTERY_MAH = 2400.0
-TX_CURRENT_MA = 80.0     # Consumo típico em TX (~+14 a +20 dBm)
-RX_CURRENT_MA = 12.0     # Consumo típico em escuta RX1/RX2
-SLEEP_CURRENT_MA = 0.005 # Deep sleep (~5 uA)
-RX_WINDOW_S = 0.25       # Tempo ativo médio de recepção/processamento por ciclo
-UPLINKS_PER_DAY = 24.0   # 1 pacote por hora
-BATTERY_USABLE_FRAC = 0.85  # Derating prático (85% da capacidade nominal)
+TX_CURRENT_MA = 80.0       # Typical TX draw (~+14 to +20 dBm)
+RX_CURRENT_MA = 12.0       # Typical RX1/RX2 listening draw
+SLEEP_CURRENT_MA = 0.005   # Deep sleep (~5 uA)
+RX_WINDOW_S = 0.25         # Average active RX/processing time per cycle
+UPLINKS_PER_DAY = 24.0     # 1 uplink per hour
+BATTERY_USABLE_FRAC = 0.85 # Practical derating (85% of nominal capacity)
 
 OUTPUT_DIR = Path(__file__).resolve().parent / "output"
 
@@ -44,12 +44,12 @@ def compute_lora_timing(
     crc: int = CRC_ENABLED,
     ih: int = IMPLICIT_HEADER,
 ) -> Dict[str, float]:
-    """Calcula métricas de temporização LoRa segundo a Semtech AN1200.22."""
+    """Compute LoRa timing metrics according to Semtech AN1200.22."""
     pl_total = app_payload_bytes + MAC_HEADER_BYTES
     t_sym_s = (2 ** sf) / bw_hz
     t_preamble_s = (n_preamble + 4.25) * t_sym_s
 
-    # Low Data Rate Optimize (DE=1) obrigatório quando T_sym >= 16 ms (SF11/SF12 @ 125 kHz)
+    # Low Data Rate Optimize (DE=1) is mandatory when T_sym >= 16 ms (SF11/SF12 @ 125 kHz)
     de = 1 if t_sym_s >= 0.016 else 0
 
     numerator = 8 * pl_total - 4 * sf + 28 + 16 * crc - 20 * ih
@@ -75,7 +75,7 @@ def compute_lora_timing(
 
 
 def estimate_battery_years(toa_s: float) -> float:
-    """Estima autonomia em anos para 1 uplink/hora em Classe A."""
+    """Estimate battery lifetime in years for 1 Class A uplink/hour."""
     tx_mah_per_msg = TX_CURRENT_MA * (toa_s / 3600.0)
     rx_mah_per_msg = RX_CURRENT_MA * (RX_WINDOW_S / 3600.0)
     active_s_per_day = UPLINKS_PER_DAY * (toa_s + RX_WINDOW_S)
@@ -88,7 +88,7 @@ def estimate_battery_years(toa_s: float) -> float:
 
 
 def plot_toa_vs_sf(sfs: list[int], payloads: list[int], out_path: Path) -> None:
-    """Gera Gráfico 1: Time on Air (ms) vs Spreading Factor para diferentes payloads."""
+    """Generate Chart 1: Time on Air (ms) vs Spreading Factor for different payloads."""
     plt.rcParams.update({"font.size": 10, "font.family": "sans-serif"})
     fig, ax = plt.subplots(figsize=(8.2, 4.8))
 
@@ -124,7 +124,7 @@ def plot_toa_vs_sf(sfs: list[int], payloads: list[int], out_path: Path) -> None:
         color="#15803D",
         ls="--",
         lw=1.5,
-        label="Limite típico Dwell Time AU915 (400 ms)",
+        label="Typical AU915 Dwell Time limit (400 ms)",
     )
     ax.set_title("Time on Air (ToA) vs. Spreading Factor (BW = 125 kHz, CR = 4/5)")
     ax.set_xlabel("Spreading Factor (SF)")
@@ -140,7 +140,7 @@ def plot_toa_vs_sf(sfs: list[int], payloads: list[int], out_path: Path) -> None:
 
 
 def plot_class_a_latency(sfs: list[int], out_path: Path) -> None:
-    """Gera Gráfico 2: Latência total de resposta Classe A (Uplink + RX1_DELAY + Downlink)."""
+    """Generate Chart 2: Total Class A round-trip latency (Uplink + RX1_DELAY + Downlink)."""
     app_up_bytes = 25
     app_down_bytes = 10
 
@@ -153,24 +153,24 @@ def plot_class_a_latency(sfs: list[int], out_path: Path) -> None:
     x = np.arange(len(sfs))
     width = 0.56
 
-    ax.bar(x, up_s, width, label=f"ToA Uplink ({app_up_bytes} B app)", color="#0077B6")
-    ax.bar(x, rx1_s, width, bottom=up_s, label="RX1_DELAY padrão (1,0 s)", color="#CBD5E1", edgecolor="#64748B")
+    ax.bar(x, up_s, width, label=f"Uplink ToA ({app_up_bytes} B app)", color="#0077B6")
+    ax.bar(x, rx1_s, width, bottom=up_s, label="Default RX1_DELAY (1.0 s)", color="#CBD5E1", edgecolor="#64748B")
     ax.bar(
         x,
         down_s,
         width,
         bottom=up_s + rx1_s,
-        label=f"ToA Downlink ({app_down_bytes} B app)",
+        label=f"Downlink ToA ({app_down_bytes} B app)",
         color="#D97706",
     )
 
     for xi, tot in zip(x, total_s):
         ax.text(xi, tot + 0.09, f"{tot:.2f} s", ha="center", va="bottom", fontsize=9, fontweight="bold")
 
-    ax.axhline(0.1, color="#B91C1C", ls=":", lw=1.6, label="Meta tempo real estrito (< 0,1 s)")
-    ax.set_title("Latência Mínima Bidirecional em Classe A (Semtech AN1200.22)")
+    ax.axhline(0.1, color="#B91C1C", ls=":", lw=1.6, label="Hard real-time target (< 0.1 s)")
+    ax.set_title("Minimum Bidirectional Latency in Class A (Semtech AN1200.22)")
     ax.set_xlabel("Spreading Factor (SF)")
-    ax.set_ylabel("Latência Total de Resposta (s)")
+    ax.set_ylabel("Total Response Latency (s)")
     ax.set_xticks(x)
     ax.set_xticklabels([f"SF{sf}" for sf in sfs])
     ax.set_ylim(0, max(total_s) * 1.15)
@@ -182,7 +182,7 @@ def plot_class_a_latency(sfs: list[int], out_path: Path) -> None:
 
 
 def plot_battery_and_bitrate(sfs: list[int], out_path: Path) -> None:
-    """Gera Gráfico 3: Autonomia estimada de bateria e Bitrate bruto LoRa."""
+    """Generate Chart 3: Estimated battery autonomy and raw LoRa bitrate."""
     app_bytes = 25
     timings = [compute_lora_timing(sf, app_bytes) for sf in sfs]
     bitrates_kbps = [t["bitrate_bps"] / 1000.0 for t in timings]
@@ -191,8 +191,8 @@ def plot_battery_and_bitrate(sfs: list[int], out_path: Path) -> None:
     fig, ax1 = plt.subplots(figsize=(8.2, 4.6))
     x = np.arange(len(sfs))
 
-    bars = ax1.bar(x, battery_years, width=0.52, color="#15803D", alpha=0.82, label="Autonomia estimada (anos)")
-    ax1.set_ylabel("Autonomia Estimada (anos)", color="#15803D")
+    bars = ax1.bar(x, battery_years, width=0.52, color="#15803D", alpha=0.82, label="Estimated autonomy (years)")
+    ax1.set_ylabel("Estimated Battery Life (years)", color="#15803D")
     ax1.tick_params(axis="y", labelcolor="#15803D")
     ax1.set_xticks(x)
     ax1.set_xticklabels([f"SF{sf}" for sf in sfs])
@@ -204,7 +204,7 @@ def plot_battery_and_bitrate(sfs: list[int], out_path: Path) -> None:
         ax1.text(
             bar.get_x() + bar.get_width() / 2.0,
             yrs + 0.25,
-            f"{yrs:.1f} a",
+            f"{yrs:.1f} y",
             ha="center",
             va="bottom",
             fontsize=8.5,
@@ -213,11 +213,11 @@ def plot_battery_and_bitrate(sfs: list[int], out_path: Path) -> None:
         )
 
     ax2 = ax1.twinx()
-    l2 = ax2.plot(x, bitrates_kbps, color="#0F2942", marker="o", lw=2.2, label="Taxa de dados bruta (kbps)")
-    ax2.set_ylabel("Bitrate LoRa (kbps)", color="#0F2942")
+    ax2.plot(x, bitrates_kbps, color="#0F2942", marker="o", lw=2.2, label="Raw data rate (kbps)")
+    ax2.set_ylabel("LoRa Bitrate (kbps)", color="#0F2942")
     ax2.tick_params(axis="y", labelcolor="#0F2942")
 
-    ax1.set_title("Impacto do SF na Bateria (2400 mAh, 1 pkt/h, 25 B) e no Bitrate")
+    ax1.set_title("Impact of SF on Battery Life (2400 mAh, 1 pkt/h, 25 B) and Bitrate")
 
     handles1, labels1 = ax1.get_legend_handles_labels()
     handles2, labels2 = ax2.get_legend_handles_labels()
@@ -229,10 +229,10 @@ def plot_battery_and_bitrate(sfs: list[int], out_path: Path) -> None:
 
 
 def export_summary_csv(sfs: list[int], payloads: list[int], csv_path: Path) -> None:
-    """Exporta tabela consolidada em CSV e imprime resumo no terminal."""
+    """Export consolidated metrics to CSV and print summary table to stdout."""
     rows = []
-    print("\n=== Resumo Semtech AN1200.22 (BW = 125 kHz, CR = 4/5, +13 B MAC) ===")
-    print(f"{'SF':<5} {'App(B)':<7} {'ToA(ms)':<10} {'Bitrate(bps)':<14} {'Lat.RX1(s)':<12} {'Bateria(anos)'}")
+    print("\n=== Semtech AN1200.22 Summary (BW = 125 kHz, CR = 4/5, +13 B MAC) ===")
+    print(f"{'SF':<5} {'App(B)':<7} {'ToA(ms)':<10} {'Bitrate(bps)':<14} {'RX1 Lat(s)':<12} {'Battery(yrs)'}")
     print("-" * 68)
     for payload in payloads:
         for sf in sfs:
@@ -269,8 +269,8 @@ def main() -> None:
     payloads = [10, 25, 50]
 
     toa_img = OUTPUT_DIR / "toa_vs_sf.png"
-    lat_img = OUTPUT_DIR / "latencia_classe_a.png"
-    bat_img = OUTPUT_DIR / "bateria_e_bitrate.png"
+    lat_img = OUTPUT_DIR / "class_a_latency.png"
+    bat_img = OUTPUT_DIR / "battery_and_bitrate.png"
     csv_out = OUTPUT_DIR / "toa_summary.csv"
 
     plot_toa_vs_sf(sfs, payloads, toa_img)
@@ -278,7 +278,7 @@ def main() -> None:
     plot_battery_and_bitrate(sfs, bat_img)
     export_summary_csv(sfs, payloads, csv_out)
 
-    print(f"\nArquivos salvos em: {OUTPUT_DIR}")
+    print(f"\nFiles saved to: {OUTPUT_DIR}")
     for path in (toa_img, lat_img, bat_img, csv_out):
         print(f" - {path.name}")
 

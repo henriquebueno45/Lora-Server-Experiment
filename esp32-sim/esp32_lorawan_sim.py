@@ -1,10 +1,10 @@
-"""Simulador de nó ESP32 + LoRaWAN 1.0.4 OTAA + Gateway Semtech UDP em container.
+"""Containerized ESP32 + LoRaWAN 1.0.4 OTAA + Semtech UDP Gateway simulator.
 
-Emula um microcontrolador ESP32 gerando leituras periódicas aleatórias de
-temperatura, umidade e bateria, empacotando-as em 4 bytes binários, realizando
-o Join OTAA real, cifrando com AES-128 e enviando para o ChirpStack Gateway
-Bridge (:1700). Também recebe downlinks Classe A (RX1) e simula o estado do
-LED de irrigação (GPIO 2 HIGH/LOW).
+Emulates an ESP32 microcontroller generating periodic randomized temperature,
+humidity, and battery readings, packing them into 4 binary bytes, performing a
+real OTAA Join, encrypting/signing frames with AES-128, and forwarding them
+to ChirpStack Gateway Bridge (:1700). Also receives Class A downlinks (RX1)
+and toggles a virtual irrigation LED state (GPIO 2 HIGH/LOW).
 """
 
 from __future__ import annotations
@@ -27,20 +27,20 @@ AU915_CHANNELS_MHZ = [915.2, 915.4, 915.6, 915.8, 916.0, 916.2, 916.4, 916.6]
 
 
 def aes_ecb_encrypt(key: bytes, data: bytes) -> bytes:
-    """Cifra blocos de 16 bytes com AES-128-ECB."""
+    """Encrypt 16-byte blocks with AES-128-ECB."""
     encryptor = Cipher(algorithms.AES(key), modes.ECB()).encryptor()
     return encryptor.update(data) + encryptor.finalize()
 
 
 def aes_cmac(key: bytes, data: bytes) -> bytes:
-    """Calcula AES-128-CMAC usado no MIC do protocolo LoRaWAN."""
+    """Compute AES-128-CMAC used for LoRaWAN MIC calculation."""
     mac = cmac.CMAC(algorithms.AES(key))
     mac.update(data)
     return mac.finalize()
 
 
 def lorawan_xor_payload(key: bytes, direction: int, dev_addr_le: bytes, fcnt: int, data: bytes) -> bytes:
-    """Cifra/decifra FRMPayload segundo a especificação LoRaWAN 1.0.x."""
+    """Encrypt/decrypt FRMPayload according to the LoRaWAN 1.0.x specification."""
     out = bytearray()
     blocks = (len(data) + 15) // 16
     for i in range(1, blocks + 1):
@@ -59,7 +59,7 @@ def lorawan_xor_payload(key: bytes, direction: int, dev_addr_le: bytes, fcnt: in
 
 
 def compute_data_mic(nwk_s_key: bytes, direction: int, dev_addr_le: bytes, fcnt: int, msg: bytes) -> bytes:
-    """Calcula os 4 bytes de MIC de um frame Data Up/Down."""
+    """Compute the 4-byte MIC for a Data Up/Down LoRaWAN frame."""
     b0 = (
         b"\x49\x00\x00\x00\x00"
         + bytes([direction])
@@ -72,7 +72,7 @@ def compute_data_mic(nwk_s_key: bytes, direction: int, dev_addr_le: bytes, fcnt:
 
 
 class LoRaWanSession:
-    """Estado de sessão OTAA LoRaWAN 1.0.4 (Classe A)."""
+    """LoRaWAN 1.0.4 OTAA (Class A) session state."""
 
     def __init__(self, dev_eui_hex: str, join_eui_hex: str, app_key_hex: str) -> None:
         self.dev_eui_le = bytes.fromhex(dev_eui_hex)[::-1]
@@ -98,10 +98,11 @@ class LoRaWanSession:
         if len(phy_payload) not in (17, 33) or (phy_payload[0] & 0xE0) != 0x20:
             return False
 
+        # LoRaWAN Join-Accept is decrypted by the Network Server so the end-device recovers it via AES-ECB encrypt
         decrypted = aes_ecb_encrypt(self.app_key, phy_payload[1:])
         expected_mic = aes_cmac(self.app_key, bytes([phy_payload[0]]) + decrypted[:-4])[:4]
         if decrypted[-4:] != expected_mic:
-            print("[OTAA] Join-Accept com MIC inválido.", file=sys.stderr)
+            print("[OTAA] Join-Accept with invalid MIC.", file=sys.stderr)
             return False
 
         app_nonce = decrypted[0:3]
@@ -167,7 +168,7 @@ class LoRaWanSession:
 
 
 class SemtechUdpGateway:
-    """Cliente UDP no protocolo Semtech Packet Forwarder v2."""
+    """UDP client implementing the Semtech Packet Forwarder v2 protocol."""
 
     def __init__(self, host: str, port: int, gw_eui_hex: str) -> None:
         self.addr = (host, port)
@@ -240,7 +241,7 @@ class SemtechUdpGateway:
 
 
 class VirtualEsp32Sensor:
-    """Emula um ESP32 gerando leituras periódicas e controlando um LED virtual."""
+    """Emulates an ESP32 generating periodic sensor readings and toggling a virtual LED."""
 
     def __init__(self) -> None:
         self.temp_c = 24.50
@@ -263,16 +264,16 @@ class VirtualEsp32Sensor:
 
     def handle_downlink(self, fport: int, frm: bytes) -> None:
         if fport == 0:
-            print(f"[MAC] Comando MAC LoRaWAN recebido ({len(frm)} B).")
+            print(f"[MAC] LoRaWAN MAC command received ({len(frm)} B).")
             return
 
         hex_cmd = frm.hex().upper()
         if hex_cmd == "01":
             self.led_on = True
-            print("[ESP32-SIM RX1] Downlink 0x01 -> IRRIGACAO LIGADA (LED GPIO2 = HIGH)")
+            print("[ESP32-SIM RX1] Downlink 0x01 -> IRRIGATION ON (LED GPIO2 = HIGH)")
         elif hex_cmd == "00":
             self.led_on = False
-            print("[ESP32-SIM RX1] Downlink 0x00 -> IRRIGACAO DESLIGADA (LED GPIO2 = LOW)")
+            print("[ESP32-SIM RX1] Downlink 0x00 -> IRRIGATION OFF (LED GPIO2 = LOW)")
         else:
             print(f"[ESP32-SIM RX1] Downlink FPort={fport} Payload=0x{hex_cmd}")
 
@@ -283,7 +284,7 @@ def perform_otaa_join(gw: SemtechUdpGateway, session: LoRaWanSession, sf: int) -
 
     for attempt in range(1, 10):
         gw.send_rxpk(session.build_join_request(), sf=sf, channel_idx=attempt % 8)
-        print(f"[OTAA] Join-Request enviado (tentativa {attempt}, DevNonce={session.dev_nonce})...")
+        print(f"[OTAA] Join-Request sent (attempt {attempt}, DevNonce={session.dev_nonce})...")
 
         deadline = time.monotonic() + 3.0
         while time.monotonic() < deadline:
@@ -293,7 +294,7 @@ def perform_otaa_join(gw: SemtechUdpGateway, session: LoRaWanSession, sf: int) -
             gw.maintain()
         time.sleep(0.5)
 
-    raise RuntimeError("Não foi possível completar o OTAA Join com o ChirpStack.")
+    raise RuntimeError("Failed to complete OTAA Join with ChirpStack.")
 
 
 def main() -> None:
@@ -319,7 +320,7 @@ def main() -> None:
     session = LoRaWanSession(dev_eui, join_eui, app_key)
     esp32 = VirtualEsp32Sensor()
 
-    print(f"[ESP32-SIM] Iniciando nó virtual AU915 | SF{sf} | intervalo={interval_s}s")
+    print(f"[ESP32-SIM] Starting virtual AU915 node | SF{sf} | interval={interval_s}s")
     perform_otaa_join(gw, session, sf=sf)
 
     while running:
@@ -334,7 +335,7 @@ def main() -> None:
             f"4B={payload.hex().upper()} (PHY={len(phy)}B) | {summary}"
         )
 
-        # Escuta janela RX1 do ChirpStack (downlink Classe A)
+        # Listen for ChirpStack RX1 window (Class A downlink)
         wait_until = time.monotonic() + 0.6
         while running and time.monotonic() < wait_until:
             dl = gw.poll_downlink()
@@ -342,7 +343,7 @@ def main() -> None:
                 raw, tx_tmst = dl
                 delay_s = ((tx_tmst - rx_tmst) & 0xFFFFFFFF) / 1_000_000.0
                 if 0.05 < delay_s <= 6.0:
-                    print(f"[CLASSE A] Downlink agendado! Aguardando janela RX1 ({delay_s:.2f}s)...")
+                    print(f"[CLASS A] Downlink scheduled! Waiting for RX1 window ({delay_s:.2f}s)...")
                     time.sleep(delay_s)
                 parsed = session.parse_data_down(raw)
                 if parsed is not None:
@@ -354,7 +355,7 @@ def main() -> None:
             gw.maintain()
             time.sleep(0.2)
 
-    print("[ESP32-SIM] Encerrado.")
+    print("[ESP32-SIM] Stopped.")
 
 
 if __name__ == "__main__":

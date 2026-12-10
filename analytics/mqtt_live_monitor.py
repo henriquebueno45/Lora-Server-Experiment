@@ -1,6 +1,6 @@
-"""Monitor MQTT em tempo real para uplinks decodificados do ChirpStack v4.
+"""Real-time MQTT monitor for decoded ChirpStack v4 uplinks.
 
-Assina o tópico padrão de integração MQTT do ChirpStack:
+Subscribes to ChirpStack's default MQTT integration topic:
     application/+/device/+/event/up
 """
 
@@ -15,14 +15,14 @@ try:
     import paho.mqtt.client as mqtt
 except ImportError:
     print(
-        "Erro: 'paho-mqtt' não instalado. Instale com: pip install -r analytics/requirements.txt",
+        "Error: 'paho-mqtt' is not installed. Install dependencies with: pip install -r analytics/requirements.txt",
         file=sys.stderr,
     )
     sys.exit(1)
 
 
 def format_uplink(payload_bytes: bytes) -> str:
-    """Formata o JSON de uplink do ChirpStack v4 para exibição limpa no terminal."""
+    """Format a ChirpStack v4 uplink JSON payload for terminal output."""
     data = json.loads(payload_bytes.decode("utf-8"))
     dev_info = data.get("deviceInfo", {})
     dev_name = dev_info.get("deviceName", "unknown-device")
@@ -53,25 +53,25 @@ def format_uplink(payload_bytes: bytes) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="ChirpStack v4 Live MQTT Uplink Monitor")
-    parser.add_argument("--host", default="localhost", help="Broker MQTT host (default: localhost)")
-    parser.add_argument("--port", type=int, default=1884, help="Broker MQTT port (default: 1884)")
+    parser.add_argument("--host", default="localhost", help="MQTT broker host (default: localhost)")
+    parser.add_argument("--port", type=int, default=1884, help="MQTT broker port (default: 1884)")
     parser.add_argument(
         "--topic",
         default="application/+/device/+/event/up",
-        help="Tópico MQTT do ChirpStack",
+        help="ChirpStack MQTT uplink topic pattern",
     )
     args = parser.parse_args()
 
     def on_connect(client, userdata, flags, reason_code, properties=None):
-        print(f"Conectado ao broker {args.host}:{args.port} (rc={reason_code})")
+        print(f"Connected to broker {args.host}:{args.port} (rc={reason_code})")
         client.subscribe(args.topic)
-        print(f"Aguardando uplinks em '{args.topic}'... (Ctrl+C para sair)\n")
+        print(f"Listening for uplinks on '{args.topic}'... (Ctrl+C to quit)\n")
 
     def on_message(client, userdata, msg):
         try:
             print(format_uplink(msg.payload))
         except Exception as exc:
-            print(f"[RAW {msg.topic}] Erro ao parsear JSON ({exc}): {msg.payload!r}")
+            print(f"[RAW {msg.topic}] Failed to parse JSON ({exc}): {msg.payload!r}")
 
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
     client.on_connect = on_connect
@@ -81,7 +81,7 @@ def main() -> None:
     try:
         client.loop_forever()
     except KeyboardInterrupt:
-        print("\nMonitor MQTT encerrado.")
+        print("\nMQTT monitor stopped.")
 
 
 if __name__ == "__main__":

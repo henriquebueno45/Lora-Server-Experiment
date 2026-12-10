@@ -1,0 +1,17 @@
+# Local presentation / video materials (not pushed to remote)
+docs/
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+analytics/venv/
+
+# OS / editor files
+.DS_Store
+*.swp
+*.swo
+*~
