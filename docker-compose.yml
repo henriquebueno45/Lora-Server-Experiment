@@ -1,0 +1,104 @@
+services:
+  postgres:
+    image: postgres:14-alpine
+    container_name: lorawan-postgres
+    restart: unless-stopped
+    networks:
+      - lorawan-net
+    volumes:
+      - ./configuration/postgresql/initdb:/docker-entrypoint-initdb.d
+      - postgresqldata:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_USER=chirpstack
+      - POSTGRES_PASSWORD=chirpstack
+      - POSTGRES_DB=chirpstack
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chirpstack -d chirpstack"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: lorawan-redis
+    restart: unless-stopped
+    networks:
+      - lorawan-net
+    command: redis-server --save 300 1 --save 60 100 --appendonly no
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: lorawan-mosquitto
+    restart: unless-stopped
+    networks:
+      - lorawan-net
+    ports:
+      - "1884:1883"
+    volumes:
+      - ./configuration/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+
+  chirpstack-gateway-bridge:
+    image: chirpstack/chirpstack-gateway-bridge:4
+    container_name: lorawan-gateway-bridge
+    restart: unless-stopped
+    networks:
+      - lorawan-net
+    ports:
+      - "1700:1700/udp"
+    volumes:
+      - ./configuration/chirpstack-gateway-bridge:/etc/chirpstack-gateway-bridge:ro
+    depends_on:
+      - mosquitto
+
+  chirpstack:
+    image: chirpstack/chirpstack:4
+    container_name: lorawan-chirpstack
+    command: -c /etc/chirpstack
+    restart: unless-stopped
+    networks:
+      - lorawan-net
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./configuration/chirpstack:/etc/chirpstack:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mosquitto:
+        condition: service_started
+
+  esp32-sim:
+    build:
+      context: .
+      dockerfile: esp32-sim/Dockerfile
+    container_name: lorawan-esp32-sim
+    restart: unless-stopped
+    networks:
+      - lorawan-net
+    environment:
+      - CHIRPSTACK_SERVER=chirpstack:8080
+      - GW_HOST=chirpstack-gateway-bridge
+      - GW_PORT=1700
+      - LORAWAN_SF=${LORAWAN_SF:-7}
+      - SEND_INTERVAL_S=${SEND_INTERVAL_S:-5}
+    depends_on:
+      - chirpstack
+      - chirpstack-gateway-bridge
+
+networks:
+  lorawan-net:
+    name: lorawan-net
+    driver: bridge
+
+volumes:
+  postgresqldata:
+  redisdata:
